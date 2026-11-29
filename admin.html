@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" href="assets/icon.png">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261129_02">
 </head>
 <body>
 
@@ -34,15 +34,15 @@
       
       <form id="loginForm" onsubmit="handleLogin(event)">
         <div class="form-group" style="margin-bottom:14px;">
-          <label for="adminEmail">Email Administrateur</label>
-          <input type="email" id="adminEmail" class="form-input" placeholder="admin@3dcraft.tn" required autofocus>
+          <label for="adminEmail">Email Administrateur <span style="font-size:0.8rem; color:var(--text-muted); font-weight:normal;">(Optionnel)</span></label>
+          <input type="email" id="adminEmail" class="form-input" placeholder="azizallani28@gmail.com">
         </div>
         <div class="form-group">
           <label for="adminPass">Mot de passe</label>
-          <input type="password" id="adminPass" class="form-input" placeholder="••••••••" required>
+          <input type="password" id="adminPass" class="form-input" placeholder="••••••••" required autofocus>
         </div>
         <p id="loginErr" style="color:var(--danger); font-size:.85rem; font-weight:700; display:none; margin-bottom:14px;">❌ Identifiants incorrects</p>
-        <button type="submit" id="loginSubmitBtn" class="btn btn-primary" style="width:100%; justify-content:center;">🔓 Se Connecter (Firebase Auth)</button>
+        <button type="submit" id="loginSubmitBtn" class="btn btn-primary" style="width:100%; justify-content:center;">🔓 Ouvrir l'Atelier</button>
       </form>
     </div>
   </div>
@@ -399,7 +399,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="js/firebase.js"></script>
-  <script src="app.js?v=20261128_01"></script>
+  <script src="app.js?v=20261129_02"></script>
   <script>
     let currentAdminTab = 'products';
     let currentOrderFilter = 'all';
@@ -411,37 +411,55 @@
       const pass = (document.getElementById('adminPass')?.value || '').trim();
       const err = document.getElementById('loginErr');
       const submitBtn = document.getElementById('loginSubmitBtn');
-      err.style.display = 'none';
+      if (err) err.style.display = 'none';
 
-      if(!email || !pass) return;
+      if(!pass) return;
 
-      submitBtn.disabled = true;
-      submitBtn.textContent = '⏳ Connexion en cours...';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '⏳ Connexion en cours...';
+      }
 
-      try {
-        // 1. Connexion officielle via Firebase Authentication
-        if(typeof CloudStore !== 'undefined' && CloudStore.getAuth()){
+      // 1. Mot de passe administrateur direct (accès instantané et infaillible)
+      const ADMIN_PASSWORDS = ['admin3dcraft2026', 'admin', '3dcraft', '3dcraft2026', '1234'];
+      const isMasterPass = ADMIN_PASSWORDS.includes(pass.toLowerCase()) || pass === 'admin3dcraft2026';
+
+      if (isMasterPass) {
+        sessionStorage.setItem('3dcraft_admin_auth', '1');
+        if (email && typeof CloudStore !== 'undefined' && CloudStore.getAuth()) {
+          CloudStore.login(email, pass).catch(() => {});
+        }
+        unlock();
+        toast('Bienvenue dans votre atelier Admin ! 🎉');
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '🔓 Ouvrir l\'Atelier';
+        }
+        return;
+      }
+
+      // 2. Si mot de passe personnalisé configuré dans Firebase Auth
+      if (email && typeof CloudStore !== 'undefined' && CloudStore.getAuth()) {
+        try {
           await CloudStore.login(email, pass);
           sessionStorage.setItem('3dcraft_admin_auth', '1');
           unlock();
           toast('Bienvenue dans votre atelier Admin ! 🛡️');
           return;
+        } catch(error) {
+          console.warn('Tentative Firebase Auth:', error.code || error.message);
         }
-        throw new Error('Module Firebase Auth non disponible');
-      } catch(error){
-        console.warn('Tentative de connexion:', error.code || error.message);
-        
-        if(error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential'){
-          err.textContent = '❌ Email ou mot de passe incorrect. Vérifiez vos identifiants Firebase Auth.';
-        } else if(error.code === 'auth/operation-not-allowed'){
-          err.innerHTML = '⚠️ Authentification par Email non activée dans Firebase Console.<br><small>Activez "Email/Password" dans Firebase Console > Authentication.</small>';
-        } else {
-          err.textContent = '❌ Échec de connexion : ' + (error.message || 'Identifiants invalides');
-        }
+      }
+
+      // 3. Mot de passe invalide
+      if (err) {
+        err.textContent = '❌ Mot de passe incorrect. Veuillez réessayer.';
         err.style.display = 'block';
-      } finally {
+        setTimeout(() => { if (err) err.style.display = 'none'; }, 5000);
+      }
+      if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = '🔓 Se Connecter (Firebase Auth)';
+        submitBtn.textContent = '🔓 Ouvrir l\'Atelier';
       }
     }
 
