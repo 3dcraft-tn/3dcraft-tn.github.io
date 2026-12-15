@@ -421,8 +421,8 @@
       }
 
       // 1. Mot de passe administrateur direct (accès instantané et infaillible)
-      const ADMIN_PASSWORDS = ['admin3dcraft2026', 'admin', '3dcraft', '3dcraft2026', '1234'];
-      const isMasterPass = ADMIN_PASSWORDS.includes(pass.toLowerCase()) || pass === 'admin3dcraft2026';
+      const ADMIN_PASSWORDS = ['kaabi3D'];
+      const isMasterPass = ADMIN_PASSWORDS.includes(pass);
 
       if (isMasterPass) {
         sessionStorage.setItem('3dcraft_admin_auth', '1');
