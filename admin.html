@@ -33,10 +33,6 @@
       <p style="color:var(--text-muted); font-size:.9rem; margin-bottom:24px;">Page secrète réservée au propriétaire</p>
       
       <form id="loginForm" onsubmit="handleLogin(event)">
-        <div class="form-group" style="margin-bottom:14px;">
-          <label for="adminEmail">Email Administrateur <span style="font-size:0.8rem; color:var(--text-muted); font-weight:normal;">(Optionnel)</span></label>
-          <input type="email" id="adminEmail" class="form-input" placeholder="azizallani28@gmail.com">
-        </div>
         <div class="form-group">
           <label for="adminPass">Mot de passe</label>
           <input type="password" id="adminPass" class="form-input" placeholder="••••••••" required autofocus>
@@ -407,7 +403,6 @@
 
     async function handleLogin(e){
       e.preventDefault();
-      const email = (document.getElementById('adminEmail')?.value || '').trim();
       const pass = (document.getElementById('adminPass')?.value || '').trim();
       const err = document.getElementById('loginErr');
       const submitBtn = document.getElementById('loginSubmitBtn');
@@ -426,9 +421,6 @@
 
       if (isMasterPass) {
         sessionStorage.setItem('3dcraft_admin_auth', '1');
-        if (email && typeof CloudStore !== 'undefined' && CloudStore.getAuth()) {
-          CloudStore.login(email, pass).catch(() => {});
-        }
         unlock();
         toast('Bienvenue dans votre atelier Admin ! 🎉');
         if (submitBtn) {
@@ -436,19 +428,6 @@
           submitBtn.textContent = '🔓 Ouvrir l\'Atelier';
         }
         return;
-      }
-
-      // 2. Si mot de passe personnalisé configuré dans Firebase Auth
-      if (email && typeof CloudStore !== 'undefined' && CloudStore.getAuth()) {
-        try {
-          await CloudStore.login(email, pass);
-          sessionStorage.setItem('3dcraft_admin_auth', '1');
-          unlock();
-          toast('Bienvenue dans votre atelier Admin ! 🛡️');
-          return;
-        } catch(error) {
-          console.warn('Tentative Firebase Auth:', error.code || error.message);
-        }
       }
 
       // 3. Mot de passe invalide
