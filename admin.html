@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" href="assets/icon.png">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261129_02">
+  <link rel="stylesheet" href="style.css?v=20261215_01">
 </head>
 <body>
 
@@ -138,8 +138,16 @@
             </div>
 
             <div class="form-group">
-              <label for="pImg">URL de l'image (optionnel - sinon une icône 3D sera affichée)</label>
-              <input type="url" id="pImg" class="form-input" placeholder="https://example.com/photo.jpg">
+              <label for="pImgUrlInput">Images du produit <span style="font-size:0.8rem; color:var(--text-muted); font-weight:normal;">(importez ou ajoutez plusieurs photos du modèle)</span></label>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                <button type="button" class="btn btn-dark btn-sm" onclick="document.getElementById('pImgFiles').click()" style="white-space:nowrap;">📁 Importer des images (plusieurs)</button>
+                <input type="file" id="pImgFiles" accept="image/*" multiple style="display:none;" onchange="handleProductImageFiles(event)">
+                <input type="url" id="pImgUrlInput" class="form-input" style="flex:1; min-width:200px;" placeholder="Ou coller une URL https://example.com/photo.jpg" onkeydown="if(event.key==='Enter'){event.preventDefault();addProductImageUrl();}">
+                <button type="button" class="btn btn-outline btn-sm" onclick="addProductImageUrl()" style="white-space:nowrap;">➕ Ajouter URL</button>
+              </div>
+              <div id="pImgGalleryPreview" style="display:flex; gap:10px; flex-wrap:wrap; padding:12px; background:#f9fafb; border:1px dashed var(--border); border-radius:10px; min-height:76px; align-items:center;">
+                <span style="color:var(--text-muted); font-size:0.85rem;">Aucune image ajoutée (une icône 3D sera affichée par défaut).</span>
+              </div>
             </div>
 
             <div style="margin-bottom:20px;">
@@ -395,11 +403,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="js/firebase.js"></script>
-  <script src="app.js?v=20261129_02"></script>
+  <script src="app.js?v=20261215_01"></script>
   <script>
     let currentAdminTab = 'products';
     let currentOrderFilter = 'all';
     let currentOrderSearch = '';
+    let productImagesList = [];
 
     async function handleLogin(e){
       e.preventDefault();
@@ -415,9 +424,11 @@
         submitBtn.textContent = '⏳ Connexion en cours...';
       }
 
-      // 1. Mot de passe administrateur direct (accès instantané et infaillible)
-      const ADMIN_PASSWORDS = ['kaabi3D'];
-      const isMasterPass = ADMIN_PASSWORDS.includes(pass);
+      // 1. Vérification par empreinte SHA-256 (mot de passe jamais stocké en clair)
+      const ADMIN_PASS_HASH = 'd83d72018dce0096e1bd1d6d11390582b2e719b4ca9e6ea390067cdc27827bdf';
+      const hashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pass));
+      const passHash = Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      const isMasterPass = passHash === ADMIN_PASS_HASH;
 
       if (isMasterPass) {
         sessionStorage.setItem('3dcraft_admin_auth', '1');
@@ -582,9 +593,16 @@
         const safeDesc = escapeHTML((p.description || '').substring(0, 50));
         const safeCat = escapeHTML(CATS[p.category]?.name || p.category);
         const safeBadge = p.badge ? `<span class="badge badge-${escapeHTML(p.badge)}">${escapeHTML(p.badge)}</span>` : '—';
+        const imgs = getProductImages(p);
+        const thumbHtml = imgs.length
+          ? `<div style="position:relative; width:46px; height:46px; margin:0 auto;">
+               <img src="${escapeHTML(imgs[0])}" alt="${safeName}" style="width:46px; height:46px; object-fit:cover; border-radius:8px; border:1px solid var(--border); display:block;">
+               ${imgs.length > 1 ? `<span style="position:absolute; bottom:-5px; right:-5px; background:var(--primary); color:#fff; font-size:0.65rem; font-weight:800; padding:1px 5px; border-radius:50px;">+${imgs.length - 1}</span>` : ''}
+             </div>`
+          : getEmoji(p.category);
         return `
           <tr>
-            <td style="font-size:1.4rem; text-align:center;">${getEmoji(p.category)}</td>
+            <td style="font-size:1.4rem; text-align:center;">${thumbHtml}</td>
             <td><strong style="color:var(--text);">${safeName}</strong><br><small style="color:var(--text-muted);">${safeDesc}</small></td>
             <td>${safeCat}</td>
             <td><strong style="color:var(--primary); font-size:1.05rem;">${parseFloat(p.price || 0).toFixed(2)} TND</strong></td>
@@ -598,16 +616,147 @@
       }).join('');
     }
 
+    function renderProductImagesPreview(){
+      const wrap = document.getElementById('pImgGalleryPreview');
+      if(!wrap) return;
+      if(!productImagesList.length){
+        wrap.innerHTML = '<span style="color:var(--text-muted); font-size:0.85rem;">Aucune image ajoutée (une icône 3D sera affichée par défaut).</span>';
+        return;
+      }
+      wrap.innerHTML = productImagesList.map((src, idx) => `
+        <div style="position:relative; width:86px; height:86px; border-radius:10px; overflow:hidden; border:2px solid ${idx === 0 ? 'var(--primary)' : 'var(--border)'}; background:#fff; flex-shrink:0;">
+          <img src="${escapeHTML(src)}" alt="Photo ${idx + 1}" style="width:100%; height:100%; object-fit:cover; display:block;">
+          ${idx === 0
+            ? '<span style="position:absolute; bottom:3px; left:3px; background:var(--primary); color:#fff; font-size:0.62rem; font-weight:800; padding:2px 6px; border-radius:50px;">Principale</span>'
+            : `<button type="button" onclick="setPrimaryProductImage(${idx})" title="Définir comme image principale" style="position:absolute; bottom:3px; left:3px; width:22px; height:22px; border-radius:50%; border:none; background:rgba(15,23,42,0.75); color:#fbbf24; font-size:0.75rem; cursor:pointer; display:flex; align-items:center; justify-content:center;">★</button>`
+          }
+          <button type="button" onclick="removeProductImage(${idx})" title="Supprimer cette image" style="position:absolute; top:3px; right:3px; width:22px; height:22px; border-radius:50%; border:none; background:rgba(220,38,38,0.9); color:#fff; font-size:0.75rem; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center;">✕</button>
+        </div>
+      `).join('') + `<span style="font-size:0.78rem; color:var(--text-muted); font-weight:700; margin-left:4px;">${productImagesList.length} / 10 photo${productImagesList.length > 1 ? 's' : ''}</span>`;
+    }
+
+    function compressProductImage(file){
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Lecture impossible'));
+        reader.onload = (evt) => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('Image invalide'));
+          img.onload = () => {
+            const render = (maxDim, quality) => {
+              let w = img.width;
+              let h = img.height;
+              if (w > maxDim || h > maxDim) {
+                if (w >= h) {
+                  h = Math.round((h * maxDim) / w);
+                  w = maxDim;
+                } else {
+                  w = Math.round((w * maxDim) / h);
+                  h = maxDim;
+                }
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              return canvas.toDataURL('image/jpeg', quality);
+            };
+            let out = render(900, 0.8);
+            if (out.length > 230000) out = render(700, 0.68);
+            resolve(out);
+          };
+          img.src = evt.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleProductImageFiles(e){
+      const files = Array.from(e.target.files || []);
+      if(!files.length) return;
+      const remaining = 10 - productImagesList.length;
+      if(remaining <= 0){
+        alert('Maximum 10 images par produit atteint.');
+        e.target.value = '';
+        return;
+      }
+      const toProcess = files.slice(0, remaining);
+      let added = 0;
+      for (const file of toProcess) {
+        if (!file.type.startsWith('image/')) continue;
+        try {
+          const dataUrl = await compressProductImage(file);
+          if (dataUrl && !productImagesList.includes(dataUrl)) {
+            productImagesList.push(dataUrl);
+            added++;
+          }
+        } catch(err) {
+          console.warn('Image compression skipped:', err);
+        }
+      }
+      e.target.value = '';
+      renderProductImagesPreview();
+      if (added > 0) {
+        toast(`${added} image${added > 1 ? 's' : ''} ajoutée${added > 1 ? 's' : ''} ! 🖼️`);
+      }
+      if (files.length > remaining) {
+        toast('Limite de 10 images par produit atteinte.');
+      }
+    }
+
+    function addProductImageUrl(){
+      const input = document.getElementById('pImgUrlInput');
+      if(!input) return false;
+      const rawUrl = input.value.trim();
+      if(!rawUrl) return false;
+      const safe = sanitizeRawURL(rawUrl);
+      if(!safe){
+        alert('URL d\'image invalide. Utilisez un lien commençant par https://, http:// ou assets/...');
+        return false;
+      }
+      if(productImagesList.length >= 10){
+        alert('Maximum 10 images par produit.');
+        return false;
+      }
+      if(!productImagesList.includes(safe)){
+        productImagesList.push(safe);
+      }
+      input.value = '';
+      renderProductImagesPreview();
+      return true;
+    }
+
+    function removeProductImage(idx){
+      productImagesList.splice(idx, 1);
+      renderProductImagesPreview();
+    }
+
+    function setPrimaryProductImage(idx){
+      if(idx <= 0 || idx >= productImagesList.length) return;
+      const [chosen] = productImagesList.splice(idx, 1);
+      productImagesList.unshift(chosen);
+      renderProductImagesPreview();
+    }
+
     function saveProduct(e){
       e.preventDefault();
+      const pendingUrlInput = document.getElementById('pImgUrlInput');
+      if(pendingUrlInput && pendingUrlInput.value.trim()){
+        if(!addProductImageUrl()) return;
+      }
       const id = document.getElementById('editId').value;
+      const images = [...productImagesList];
       const data = {
         name: document.getElementById('pName').value.trim(),
         category: document.getElementById('pCat').value,
         price: parseFloat(document.getElementById('pPrice').value),
         badge: document.getElementById('pBadge').value,
         description: document.getElementById('pDesc').value.trim(),
-        image: document.getElementById('pImg').value.trim(),
+        image: images[0] || '',
+        images: images,
         featured: document.getElementById('pFeat').checked
       };
 
@@ -631,7 +780,10 @@
       document.getElementById('pPrice').value = p.price;
       document.getElementById('pBadge').value = p.badge || '';
       document.getElementById('pDesc').value = p.description || '';
-      document.getElementById('pImg').value = p.image || '';
+      productImagesList = [...getProductImages(p)];
+      const urlInput = document.getElementById('pImgUrlInput');
+      if(urlInput) urlInput.value = '';
+      renderProductImagesPreview();
       document.getElementById('pFeat').checked = !!p.featured;
       document.getElementById('formTitle').textContent = '✏️ Modifier le Produit : ' + p.name;
       document.getElementById('submitBtn').textContent = '💾 Enregistrer Modifications';
@@ -642,6 +794,12 @@
     function cancelEdit(){
       document.getElementById('editId').value = '';
       document.getElementById('prodForm').reset();
+      productImagesList = [];
+      const fileInput = document.getElementById('pImgFiles');
+      if(fileInput) fileInput.value = '';
+      const urlInput = document.getElementById('pImgUrlInput');
+      if(urlInput) urlInput.value = '';
+      renderProductImagesPreview();
       document.getElementById('formTitle').textContent = '➕ Ajouter un Nouveau Produit';
       document.getElementById('submitBtn').textContent = '➕ Enregistrer le Produit';
       document.getElementById('cancelBtn').style.display = 'none';
@@ -707,6 +865,11 @@
               const price = parseFloat(item.price);
               if (!name || isNaN(price) || price < 0) continue;
 
+              const importedImages = getProductImages({
+                image: item.image || '',
+                images: Array.isArray(item.images) ? item.images : []
+              }).slice(0, 10);
+
               validProds.push({
                 id: String(item.id || (Date.now() + i)),
                 name: name.substring(0, 200),
@@ -714,7 +877,8 @@
                 price: parseFloat(price.toFixed(2)),
                 badge: ['new', 'sale', 'popular'].includes(item.badge) ? item.badge : '',
                 description: String(item.description || '').substring(0, 1000).trim(),
-                image: sanitizeURL(item.image || ''),
+                image: importedImages[0] || '',
+                images: importedImages,
                 featured: Boolean(item.featured)
               });
             }
@@ -981,12 +1145,13 @@
       const qty = parseInt(document.getElementById('mQty').value, 10) || 1;
       const total = (price * qty).toFixed(2);
 
+      const prodImg = getProductImages(prod)[0] || '';
       const order = {
         productId: prod.id,
         productName: prod.name,
         productPrice: price,
         productCategory: prod.category,
-        productImage: prod.image || '',
+        productImage: prodImg.length <= 2000 ? prodImg : '',
         quantity: qty,
         totalPrice: total,
         customerName: document.getElementById('mClientName').value.trim(),

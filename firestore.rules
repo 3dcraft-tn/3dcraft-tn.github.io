@@ -18,7 +18,8 @@ service cloud.firestore {
     //   - price: number (required, > 0 and < 1,000,000) - Unit price in TND
     //   - badge: string (optional, max 50 chars) - Promo badge (e.g., 'new', 'promo')
     //   - description: string (optional, max 5000 chars) - Detailed description
-    //   - image: string (optional, max 2000 chars) - Image URL or local asset path
+    //   - image: string (optional, max 250000 chars) - Primary image URL, local asset path, or compressed base64 data URL
+    //   - images: list (optional, max 10 items, each string max 250000 chars) - Gallery image URLs or compressed base64 data URLs
     //   - featured: bool (optional) - Featured product flag
     //   - updatedAt: timestamp (optional) - Timestamp of last modification
     //
@@ -92,10 +93,29 @@ service cloud.firestore {
       return areImmutableFieldsUnchanged(['id']);
     }
 
+    function isValidProductImageItem(item) {
+      return item is string && item.size() <= 250000;
+    }
+
+    function isValidProductImages(images) {
+      return images is list &&
+             images.size() <= 10 &&
+             (images.size() < 1 || isValidProductImageItem(images[0])) &&
+             (images.size() < 2 || isValidProductImageItem(images[1])) &&
+             (images.size() < 3 || isValidProductImageItem(images[2])) &&
+             (images.size() < 4 || isValidProductImageItem(images[3])) &&
+             (images.size() < 5 || isValidProductImageItem(images[4])) &&
+             (images.size() < 6 || isValidProductImageItem(images[5])) &&
+             (images.size() < 7 || isValidProductImageItem(images[6])) &&
+             (images.size() < 8 || isValidProductImageItem(images[7])) &&
+             (images.size() < 9 || isValidProductImageItem(images[8])) &&
+             (images.size() < 10 || isValidProductImageItem(images[9]));
+    }
+
     function isValidProduct(data) {
       let allowedFields = [
         'id', 'name', 'category', 'price', 'badge',
-        'description', 'image', 'featured', 'updatedAt'
+        'description', 'image', 'images', 'featured', 'updatedAt'
       ];
       let requiredFields = ['name', 'category', 'price'];
 
@@ -113,7 +133,8 @@ service cloud.firestore {
              (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 100)) &&
              (!('badge' in data) || (data.badge is string && data.badge.size() <= 50)) &&
              (!('description' in data) || (data.description is string && data.description.size() <= 5000)) &&
-             (!('image' in data) || (data.image is string && data.image.size() <= 2000)) &&
+             (!('image' in data) || (data.image is string && data.image.size() <= 250000)) &&
+             (!('images' in data) || isValidProductImages(data.images)) &&
              (!('featured' in data) || (data.featured is bool)) &&
              (!('updatedAt' in data) || (data.updatedAt is timestamp));
     }
