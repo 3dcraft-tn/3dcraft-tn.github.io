@@ -18,17 +18,42 @@ function escapeHTML(str) {
     .replace(/'/g, '&#39;');
 }
 
-function sanitizeURL(url) {
+function sanitizeRawURL(url) {
   if (!url || typeof url !== 'string') return '';
   const trimmed = url.trim();
   // Allow relative paths, http(s), and safe image data URLs
   if (trimmed.startsWith('/') || trimmed.startsWith('./') || trimmed.startsWith('../') || trimmed.startsWith('assets/')) {
-    return escapeHTML(trimmed);
+    return trimmed;
   }
   if (/^https?:\/\//i.test(trimmed) || /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,/i.test(trimmed)) {
-    return escapeHTML(trimmed);
+    return trimmed;
   }
   return '';
+}
+
+function sanitizeURL(url) {
+  return escapeHTML(sanitizeRawURL(url));
+}
+
+function getProductImages(p) {
+  if (!p) return [];
+  const rawList = [];
+  if (Array.isArray(p.images)) {
+    rawList.push(...p.images);
+  }
+  if (p.image) {
+    rawList.unshift(p.image);
+  }
+  const seen = new Set();
+  const clean = [];
+  for (const item of rawList) {
+    const safe = sanitizeRawURL(item);
+    if (safe && !seen.has(safe)) {
+      seen.add(safe);
+      clean.push(safe);
+    }
+  }
+  return clean;
 }
 
 // ==========================================
@@ -454,17 +479,20 @@ function toast(m) {
 
 function cardHTML(p, i = 0) {
   const safeBadge = p.badge ? `<span class="badge badge-${escapeHTML(p.badge)}">${p.badge === 'new' ? '✨ New' : p.badge === 'sale' ? '🔥 Sale' : '⭐ Popular'}</span>` : '';
-  const safeImg = sanitizeURL(p.image);
+  const imgs = getProductImages(p);
+  const safeImg = escapeHTML(imgs[0] || '');
   const safeName = escapeHTML(p.name);
   const safeDesc = escapeHTML(p.description || '');
   const safeId = escapeHTML(p.id);
   const catName = escapeHTML(CATS[p.category]?.name || p.category);
   const img = safeImg ? `<img src="${safeImg}" alt="${safeName}">` : `<span class="product-emoji">${getEmoji(p.category, i)}</span>`;
+  const photoCountBadge = imgs.length > 1 ? `<span class="product-photo-count">📷 ${imgs.length}</span>` : '';
   return `
     <div class="product-card" onclick="openProductModal('${safeId}')" title="Cliquer pour voir les détails et commander">
       <div class="product-img">
         ${img}
         <div class="product-badge-wrap">${safeBadge}</div>
+        ${photoCountBadge}
         <div class="product-overlay-hint"><span>👁️ Détails & Commande</span></div>
       </div>
       <div class="product-info">
@@ -484,6 +512,71 @@ function cardHTML(p, i = 0) {
 // PRODUCT DETAIL & ORDER MODAL LOGIC
 // ==========================================
 let currentModalProduct = null;
+let currentModalImages = [];
+let currentModalImgIdx = 0;
+
+function renderModalGallery(p) {
+  const imgWrap = document.getElementById('modalImgWrap');
+  if (!imgWrap) return;
+
+  currentModalImages = getProductImages(p);
+  currentModalImgIdx = 0;
+
+  if (!currentModalImages.length) {
+    const emoji = getEmoji(p.category);
+    imgWrap.innerHTML = `<div class="modal-gallery-main"><div style="font-size:5rem; display:flex; align-items:center; justify-content:center; width:100%; height:100%; background:var(--bg-section);">${emoji}</div></div>`;
+    return;
+  }
+
+  const safeName = escapeHTML(p.name || 'Produit 3D');
+  const firstSrc = escapeHTML(currentModalImages[0]);
+  const hasMultiple = currentModalImages.length > 1;
+  const navHtml = hasMultiple ? `
+    <button type="button" class="modal-gallery-nav prev" onclick="stepModalGallery(-1)" aria-label="Image précédente">‹</button>
+    <button type="button" class="modal-gallery-nav next" onclick="stepModalGallery(1)" aria-label="Image suivante">›</button>
+    <span class="modal-gallery-counter" id="modalGalleryCounter">1 / ${currentModalImages.length}</span>
+  ` : '';
+  const thumbsHtml = hasMultiple ? `
+    <div class="modal-gallery-thumbs" id="modalGalleryThumbs">
+      ${currentModalImages.map((src, idx) => `
+        <button type="button" class="modal-gallery-thumb ${idx === 0 ? 'active' : ''}" onclick="setModalGalleryIndex(${idx})" aria-label="Voir photo ${idx + 1}">
+          <img src="${escapeHTML(src)}" alt="${safeName} - ${idx + 1}">
+        </button>
+      `).join('')}
+    </div>
+  ` : '';
+
+  imgWrap.innerHTML = `
+    <div class="modal-gallery-main">
+      <img id="modalMainImg" src="${firstSrc}" alt="${safeName}">
+      ${navHtml}
+    </div>
+    ${thumbsHtml}
+  `;
+}
+
+function setModalGalleryIndex(idx) {
+  if (!currentModalImages.length) return;
+  const total = currentModalImages.length;
+  currentModalImgIdx = ((idx % total) + total) % total;
+
+  const mainImg = document.getElementById('modalMainImg');
+  if (mainImg) {
+    mainImg.src = currentModalImages[currentModalImgIdx];
+  }
+  const counter = document.getElementById('modalGalleryCounter');
+  if (counter) {
+    counter.textContent = `${currentModalImgIdx + 1} / ${total}`;
+  }
+  const thumbs = document.querySelectorAll('#modalGalleryThumbs .modal-gallery-thumb');
+  thumbs.forEach((btn, i) => {
+    btn.classList.toggle('active', i === currentModalImgIdx);
+  });
+}
+
+function stepModalGallery(delta) {
+  setModalGalleryIndex(currentModalImgIdx + delta);
+}
 
 function openProductModal(id) {
   const p = Store.getAll().find(x => x.id === id);
@@ -516,15 +609,9 @@ function openProductModal(id) {
     }
   }
 
-  const imgWrap = document.getElementById('modalImgWrap');
-  if (imgWrap) {
-    if (p.image) {
-      imgWrap.innerHTML = `<img src="${p.image}" alt="${p.name}" style="width:100%; height:100%; object-fit:cover; border-radius:12px;">`;
-    } else {
-      const emoji = getEmoji(p.category);
-      imgWrap.innerHTML = `<div style="font-size:4rem; display:flex; align-items:center; justify-content:center; width:100%; height:100%; background:var(--bg-section); border-radius:12px;">${emoji}</div>`;
-    }
-  }
+  renderModalGallery(p);
+  const modalCard = modal.querySelector('.modal-card');
+  if (modalCard) modalCard.scrollTop = 0;
 
   document.getElementById('orderProdId').value = p.id;
   document.getElementById('orderQty').value = 1;
@@ -594,12 +681,13 @@ function submitCustomerOrder(e, isDirectWhatsApp = false) {
   const unitPrice = parseFloat(currentModalProduct.price);
   const total = (unitPrice * qty).toFixed(2);
 
+  const primaryImg = getProductImages(currentModalProduct)[0] || '';
   const order = {
     productId: currentModalProduct.id,
     productName: currentModalProduct.name,
     productPrice: unitPrice,
     productCategory: currentModalProduct.category,
-    productImage: currentModalProduct.image || '',
+    productImage: primaryImg.length <= 2000 ? primaryImg : '',
     quantity: qty,
     totalPrice: total,
     customerName: name,
