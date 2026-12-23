@@ -169,42 +169,19 @@ const OrderStore = {
     localStorage.setItem(this.KEY, JSON.stringify(orders || []));
   },
 
-  // Charger les commandes depuis Firebase Firestore avec secours local
+  // Charger les commandes uniquement depuis Firebase Firestore (aucun fichier JSON public)
   async loadRemote() {
-    // 0. Essai ultra-rapide Firebase Firestore si connecté
-    if (typeof CloudStore !== 'undefined' && CloudStore.isReady()) {
+    if (typeof CloudStore !== 'undefined' && CloudStore.isReady() && CloudStore.getCurrentUser()) {
       try {
         const fireOrders = await CloudStore.getOrders();
-        if (Array.isArray(fireOrders) && fireOrders.length > 0) {
+        if (Array.isArray(fireOrders)) {
           this.save(fireOrders);
           return fireOrders;
         }
       } catch(e) {
-        console.warn('Firestore loadRemote orders fallback', e);
+        console.warn('Firestore loadRemote orders error', e);
       }
     }
-
-    // 1. Secours fichier relatif
-    try {
-      const isSub = window.location.pathname.includes('/pages/');
-      const relUrl = (isSub ? '../data/orders.json' : 'data/orders.json') + '?t=' + Date.now();
-      const res = await fetch(relUrl);
-      if (res.ok) {
-        const remoteOrders = await res.json();
-        if (Array.isArray(remoteOrders)) {
-          const local = this.getAll();
-          const map = new Map();
-          remoteOrders.forEach(o => { if (o && o.id) map.set(o.id, o); });
-          local.forEach(o => { if (o && o.id && !map.has(o.id)) map.set(o.id, o); });
-          const merged = Array.from(map.values()).sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
-          this.save(merged);
-          return merged;
-        }
-      }
-    } catch(e) {
-      console.warn('Relative orders fetch fallback', e);
-    }
-
     return this.getAll();
   },
 
