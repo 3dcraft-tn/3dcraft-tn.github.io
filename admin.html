@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" href="assets/icon.png">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261215_01">
+  <link rel="stylesheet" href="style.css?v=20261223_01">
 </head>
 <body>
 
@@ -34,8 +34,12 @@
       
       <form id="loginForm" onsubmit="handleLogin(event)">
         <div class="form-group">
+          <label for="adminEmail">Email Administrateur</label>
+          <input type="email" id="adminEmail" class="form-input" placeholder="admin@exemple.com" autocomplete="username" required autofocus>
+        </div>
+        <div class="form-group">
           <label for="adminPass">Mot de passe</label>
-          <input type="password" id="adminPass" class="form-input" placeholder="••••••••" required autofocus>
+          <input type="password" id="adminPass" class="form-input" placeholder="••••••••" autocomplete="current-password" required>
         </div>
         <p id="loginErr" style="color:var(--danger); font-size:.85rem; font-weight:700; display:none; margin-bottom:14px;">❌ Identifiants incorrects</p>
         <button type="submit" id="loginSubmitBtn" class="btn btn-primary" style="width:100%; justify-content:center;">🔓 Ouvrir l'Atelier</button>
@@ -403,65 +407,108 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
   <script src="js/firebase.js"></script>
-  <script src="app.js?v=20261215_01"></script>
+  <script src="app.js?v=20261223_01"></script>
   <script>
     let currentAdminTab = 'products';
     let currentOrderFilter = 'all';
     let currentOrderSearch = '';
     let productImagesList = [];
+    let dashboardInitialized = false;
+    let activeUnsubscribers = [];
 
-    async function handleLogin(e){
-      e.preventDefault();
-      const pass = (document.getElementById('adminPass')?.value || '').trim();
+    function showLoginError(msg){
       const err = document.getElementById('loginErr');
+      if (!err) return;
+      err.textContent = msg;
+      err.style.display = 'block';
+    }
+
+    function resetLoginButton(){
       const submitBtn = document.getElementById('loginSubmitBtn');
-      if (err) err.style.display = 'none';
-
-      if(!pass) return;
-
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = '⏳ Connexion en cours...';
-      }
-
-      // 1. Vérification par empreinte SHA-256 (mot de passe jamais stocké en clair)
-      const ADMIN_PASS_HASH = 'd83d72018dce0096e1bd1d6d11390582b2e719b4ca9e6ea390067cdc27827bdf';
-      const hashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pass));
-      const passHash = Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
-      const isMasterPass = passHash === ADMIN_PASS_HASH;
-
-      if (isMasterPass) {
-        sessionStorage.setItem('3dcraft_admin_auth', '1');
-        unlock();
-        toast('Bienvenue dans votre atelier Admin ! 🎉');
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = '🔓 Ouvrir l\'Atelier';
-        }
-        return;
-      }
-
-      // 3. Mot de passe invalide
-      if (err) {
-        err.textContent = '❌ Mot de passe incorrect. Veuillez réessayer.';
-        err.style.display = 'block';
-        setTimeout(() => { if (err) err.style.display = 'none'; }, 5000);
-      }
       if (submitBtn) {
         submitBtn.disabled = false;
         submitBtn.textContent = '🔓 Ouvrir l\'Atelier';
       }
     }
 
+    function lockDashboard(){
+      dashboardInitialized = false;
+      activeUnsubscribers.forEach(unsub => {
+        try { if (typeof unsub === 'function') unsub(); } catch(e){}
+      });
+      activeUnsubscribers = [];
+      if (window.orderWatcherInterval) {
+        clearInterval(window.orderWatcherInterval);
+        window.orderWatcherInterval = null;
+      }
+      const loginWrap = document.getElementById('loginWrap');
+      const dashWrap = document.getElementById('dashWrap');
+      const adminNav = document.getElementById('adminNav');
+      if (loginWrap) loginWrap.style.display = 'flex';
+      if (dashWrap) dashWrap.style.display = 'none';
+      if (adminNav) adminNav.style.display = 'none';
+      resetLoginButton();
+    }
+
+    async function handleLogin(e){
+      e.preventDefault();
+      const email = (document.getElementById('adminEmail')?.value || '').trim();
+      const pass = document.getElementById('adminPass')?.value || '';
+      const err = document.getElementById('loginErr');
+      const submitBtn = document.getElementById('loginSubmitBtn');
+      if (err) err.style.display = 'none';
+
+      if (!email || !pass) return;
+
+      if (typeof CloudStore === 'undefined' || !CloudStore.getAuth()) {
+        showLoginError('❌ Service d\'authentification Firebase indisponible. Vérifiez votre connexion.');
+        return;
+      }
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '⏳ Connexion en cours...';
+      }
+
+      try {
+        await CloudStore.login(email, pass);
+        const passInput = document.getElementById('adminPass');
+        if (passInput) passInput.value = '';
+        toast('Bienvenue dans votre atelier Admin ! 🛡️');
+      } catch(error) {
+        const code = error && error.code ? error.code : '';
+        let msg = '❌ Email ou mot de passe incorrect.';
+        if (code === 'auth/too-many-requests') {
+          msg = '❌ Trop de tentatives. Veuillez patienter quelques minutes.';
+        } else if (code === 'auth/network-request-failed') {
+          msg = '❌ Erreur réseau. Vérifiez votre connexion Internet.';
+        } else if (code === 'auth/invalid-email') {
+          msg = '❌ Adresse email invalide.';
+        }
+        showLoginError(msg);
+        resetLoginButton();
+      }
+    }
+
     async function unlock(){
+      if (typeof CloudStore === 'undefined' || !CloudStore.getCurrentUser()) {
+        lockDashboard();
+        return;
+      }
+
       document.getElementById('loginWrap').style.display = 'none';
       document.getElementById('dashWrap').style.display = 'block';
       document.getElementById('adminNav').style.display = 'flex';
+      resetLoginButton();
+
+      if (dashboardInitialized) return;
+      dashboardInitialized = true;
+
       renderDashboard();
       renderOrdersDashboard();
       renderPartnersDashboard();
 
-      // Chargement en direct depuis le Cloud (Firebase Firestore + GitHub)
+      // Chargement en direct depuis le Cloud (Firebase Firestore)
       try {
         await Promise.all([Store.loadRemote(), OrderStore.loadRemote(), PartnerStore.loadRemote()]);
       } catch(e) {
@@ -472,7 +519,7 @@
       renderPartnersDashboard();
 
       // Écoute en direct ultra-rapide Firebase Firestore
-      if (typeof CloudStore !== 'undefined' && CloudStore.isReady()) {
+      if (CloudStore.isReady()) {
         const oBadge = document.getElementById('ordersSyncBadge');
         if(oBadge) oBadge.innerHTML = '🟢 Firebase Firestore Connecté (Temps Réel)';
         const pBadge = document.getElementById('syncStatusBadge');
@@ -480,29 +527,30 @@
         const partBadge = document.getElementById('partnersSyncBadge');
         if(partBadge) partBadge.innerHTML = '🟢 Firebase Firestore Connecté (Temps Réel)';
 
-        CloudStore.listenOrders(orders => {
+        activeUnsubscribers.push(CloudStore.listenOrders(orders => {
           if (Array.isArray(orders)) {
             OrderStore.save(orders);
             renderOrdersDashboard();
           }
-        });
-        CloudStore.listenProducts(prods => {
-          if (Array.isArray(prods) && prods.length > 0) {
+        }));
+        activeUnsubscribers.push(CloudStore.listenProducts(prods => {
+          if (Array.isArray(prods)) {
             Store.save(prods);
             renderDashboard();
           }
-        });
-        CloudStore.listenPartners(parts => {
-          if (Array.isArray(parts) && parts.length > 0) {
+        }));
+        activeUnsubscribers.push(CloudStore.listenPartners(parts => {
+          if (Array.isArray(parts)) {
             PartnerStore.save(parts);
             renderPartnersDashboard();
           }
-        });
+        }));
       }
 
       // Démarrage de la surveillance automatique des nouvelles commandes (toutes les 15s)
       if (!window.orderWatcherInterval) {
         window.orderWatcherInterval = setInterval(async () => {
+          if (!CloudStore.getCurrentUser()) return;
           const prevCount = OrderStore.getAll().length;
           await OrderStore.loadRemote();
           const newCount = OrderStore.getAll().length;
@@ -534,10 +582,11 @@
 
     async function logout(){
       sessionStorage.removeItem('3dcraft_admin_auth');
+      try { localStorage.removeItem('3dcraft_orders'); } catch(e){}
+      lockDashboard();
       if(typeof CloudStore !== 'undefined'){
         try { await CloudStore.logout(); } catch(e){}
       }
-      location.reload();
     }
 
     function switchAdminTab(tab){
@@ -1358,17 +1407,21 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-      // Détection automatique de session Firebase Auth
-      if(typeof CloudStore !== 'undefined' && CloudStore.getAuth()){
+      // Nettoyage d'éventuelles anciennes clés de contournement client
+      sessionStorage.removeItem('3dcraft_admin_auth');
+
+      // Authentification gérée exclusivement par Firebase Auth
+      if (typeof CloudStore !== 'undefined' && CloudStore.getAuth()) {
         CloudStore.onAuthStateChanged(user => {
-          if(user){
-            sessionStorage.setItem('3dcraft_admin_auth', '1');
+          if (user) {
             unlock();
+          } else {
+            lockDashboard();
           }
         });
-      }
-      if(sessionStorage.getItem('3dcraft_admin_auth') === '1'){
-        unlock();
+      } else {
+        lockDashboard();
+        showLoginError('❌ Module Firebase Auth non chargé. Impossible d\'ouvrir l\'administration.');
       }
     });
   </script>

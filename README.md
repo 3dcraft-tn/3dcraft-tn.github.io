@@ -56,8 +56,8 @@ Chaque catégorie possède sa propre vue et sa propre page avec filtres dynamiqu
 ├── css/
 │   └── style.css         # Styles modulaires pour les sous-pages
 ├── js/
-│   ├── main.js           # Moteur partagé du catalogue
-│   └── admin.js          # Moteur du dashboard d'administration
+│   ├── firebase.js       # Connexion Firebase Firestore & Authentication
+│   └── main.js           # Moteur partagé du catalogue
 └── pages/
     ├── home-decor.html   # Page dédiée Décoration
     ├── gaming.html       # Page dédiée Gaming
@@ -92,7 +92,7 @@ Double-cliquez simplement sur `index.html` pour ouvrir la boutique dans votre na
 
 ## 🔑 Accès et Contacts
 
-- **Page Admin :** `admin.html` (accès protégé par compte administrateur Firebase)
+- **Page Admin :** `admin.html` (accès protégé par compte administrateur Firebase Auth — aucun mot de passe ni jeton stocké dans le dépôt)
 - **Numéro WhatsApp de commande :** `+216 46 595 833`
 - **Instagram :** [@3dcraft_services](https://www.instagram.com/3dcraft_services/)
 

@@ -30,7 +30,7 @@ service cloud.firestore {
     //   - name: string (required, 1-200 chars) - Partner or brand name
     //   - logo: string (required, 1-2000 chars) - URL or relative asset path to partner logo
     //   - category: string (optional, max 100 chars) - Partner category or role
-    //   - url: string (optional, max 1000 chars) - Partner official website URL
+    //   - url: string (optional, max 1000 chars, empty or http/https URL) - Partner official website URL
     //   - updatedAt: timestamp (optional) - Timestamp of last modification
     //
     // Collection: orders
@@ -46,11 +46,11 @@ service cloud.firestore {
     //   - productPrice: number (optional, >= 0 and < 1,000,000) - Ordered product unit price
     //   - productCategory: string (optional, max 100 chars) - Ordered product category
     //   - productImage: string (optional, max 2000 chars) - Ordered product image path/URL
-    //   - quantity: number/int (required, >= 1 and <= 10000) - Ordered quantity
-    //   - totalPrice: string/number (optional, string <= 50 chars or number >= 0) - Total order price
-    //   - status: string (required, 'pending' on create; enum on update) - Order status
+    //   - quantity: int (required, >= 1 and <= 10000) - Ordered quantity
+    //   - totalPrice: string/number (optional, string <= 50 chars or number >= 0 and < 10,000,000,000) - Total order price
+    //   - status: string (required, 'pending' on public create; enum including 'shipping' on admin create/update) - Order status
     //   - date: string (optional, max 50 chars) - ISO date string of order creation
-    //   - createdAt: timestamp (optional, immutable) - Server creation timestamp
+    //   - createdAt: timestamp (optional, == request.time on public create, immutable) - Server creation timestamp
     //   - updatedAt: timestamp (optional) - Server update timestamp
     //
     // ===============================================================
@@ -64,10 +64,24 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Check if the user is an authorized admin
-    // Currently checks authentication (request.auth != null). Can be extended to custom claims.
+    // Check if the user is an authorized admin.
+    // Fails closed by default: arbitrary authenticated users are NOT admins.
+    // Setup (do NOT commit personal emails or secrets to a public GitHub repo):
+    //   1. Open Firebase Console -> Authentication -> Users.
+    //   2. Copy your single admin user's UID (a random 28-character string).
+    //   3. Replace 'REPLACE_WITH_ADMIN_UID' below with that UID before deploying.
+    // Note: Checking `admin` custom claims future-proofs multi-admin RBAC via
+    // Firebase Admin SDK; the placeholder UID fails closed until replaced.
     function isAdmin() {
-      return isAuthenticated();
+      return isAuthenticated() &&
+             (('admin' in request.auth.token && request.auth.token.admin == true) ||
+              request.auth.uid == 'REPLACE_WITH_ADMIN_UID');
+    }
+
+    // Validate URL format (must start with https:// or http://)
+    function isValidUrl(url) {
+      return url is string &&
+             (url.matches('^https://.*') || url.matches('^http://.*'));
     }
 
     // Validate that required fields exist on incoming resource
@@ -161,7 +175,7 @@ service cloud.firestore {
              data.logo.size() <= 2000 &&
              (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 100)) &&
              (!('category' in data) || (data.category is string && data.category.size() <= 100)) &&
-             (!('url' in data) || (data.url is string && data.url.size() <= 1000)) &&
+             (!('url' in data) || (data.url is string && data.url.size() <= 1000 && (data.url == '' || isValidUrl(data.url)))) &&
              (!('updatedAt' in data) || (data.updatedAt is timestamp));
     }
 
@@ -189,7 +203,7 @@ service cloud.firestore {
              data.customerPhone is string &&
              data.customerPhone.size() >= 5 &&
              data.customerPhone.size() <= 30 &&
-             (data.quantity is int || data.quantity is number) &&
+             data.quantity is int &&
              data.quantity >= 1 &&
              data.quantity <= 10000 &&
              data.status is string &&
@@ -200,7 +214,7 @@ service cloud.firestore {
              (!('productPrice' in data) || (data.productPrice is number && data.productPrice >= 0 && data.productPrice < 1000000)) &&
              (!('productCategory' in data) || (data.productCategory is string && data.productCategory.size() <= 100)) &&
              (!('productImage' in data) || (data.productImage is string && data.productImage.size() <= 2000)) &&
-             (!('totalPrice' in data) || ((data.totalPrice is string && data.totalPrice.size() <= 50) || (data.totalPrice is number && data.totalPrice >= 0))) &&
+             (!('totalPrice' in data) || ((data.totalPrice is string && data.totalPrice.size() <= 50) || (data.totalPrice is number && data.totalPrice >= 0 && data.totalPrice < 10000000000))) &&
              (!('id' in data) || (data.id is string && data.id.size() <= 100)) &&
              (!('date' in data) || (data.date is string && data.date.size() <= 50)) &&
              (!('createdAt' in data) || (data.createdAt is timestamp)) &&
@@ -208,11 +222,13 @@ service cloud.firestore {
     }
 
     function isValidOrderCreate(data) {
-      return isValidOrderBase(data) && data.status == 'pending';
+      return isValidOrderBase(data) &&
+             data.status == 'pending' &&
+             (!('createdAt' in data) || data.createdAt == request.time);
     }
 
     function isValidOrderUpdate(data) {
-      let allowedStatuses = ['pending', 'processing', 'delivered', 'cancelled', 'shipped', 'completed'];
+      let allowedStatuses = ['pending', 'processing', 'shipping', 'delivered', 'cancelled', 'shipped', 'completed'];
       return isValidOrderBase(data) && (data.status in allowedStatuses);
     }
 
@@ -225,7 +241,7 @@ service cloud.firestore {
       // Public catalog: anyone can browse and view products
       allow read: if true;
 
-      // Only authenticated admin staff can create, update, or remove products
+      // Only the authorized admin can create, update, or remove products
       allow create: if isAdmin() && isValidProduct(request.resource.data);
       allow update: if isAdmin() && isValidProduct(request.resource.data) && areImmutableProductFieldsUnchanged();
       allow delete: if isAdmin();
@@ -236,7 +252,7 @@ service cloud.firestore {
       // Public partner showcase: anyone can view partner badges & logos
       allow read: if true;
 
-      // Only authenticated admin staff can create, update, or remove partners
+      // Only the authorized admin can create, update, or remove partners
       allow create: if isAdmin() && isValidPartner(request.resource.data);
       allow update: if isAdmin() && isValidPartner(request.resource.data) && areImmutablePartnerFieldsUnchanged();
       allow delete: if isAdmin();
@@ -244,14 +260,16 @@ service cloud.firestore {
 
     // 3. Orders Collection
     match /orders/{orderId} {
-      // Privacy Protection: Only authenticated admin staff can read, search, or list orders.
-      // Customer PII (name, phone, address, notes) is strictly protected from public exposure.
+      // Privacy Protection: Only the authorized admin can read, search, or list orders.
+      // Customer PII (name, phone, address, notes) is strictly protected from public and non-admin exposure.
       allow read: if isAdmin();
 
-      // Public customers (unauthenticated or authenticated) can place an order with initial status 'pending'
-      allow create: if isValidOrderCreate(request.resource.data);
+      // Public customers can place an order strictly with initial status 'pending';
+      // authorized admin can also create manual orders with any allowed status.
+      allow create: if isValidOrderCreate(request.resource.data) ||
+                       (isAdmin() && isValidOrderUpdate(request.resource.data));
 
-      // Only authenticated admin staff can update order status/details or remove orders
+      // Only the authorized admin can update order status/details or remove orders
       allow update: if isAdmin() && isValidOrderUpdate(request.resource.data) && areImmutableOrderFieldsUnchanged();
       allow delete: if isAdmin();
     }
